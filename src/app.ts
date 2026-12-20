@@ -2,9 +2,7 @@ import express, { Application, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import { toNodeHandler } from 'better-auth/node';
 import { env } from './config/env.js';
-import { getAuth } from './config/auth.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { usersRoutes } from './modules/users/users.routes.js';
 import { profileRoutes } from './modules/profile/profile.routes.js';
@@ -51,14 +49,9 @@ export function createApp(): Application {
     stripeWebhookHandler
   );
 
-  app.use('/api/auth', authRoutes);
-
-  app.all('/api/auth/{*splat}', (req: Request, res: Response) => {
-    const handler = toNodeHandler(getAuth());
-    return handler(req, res);
-  });
-
   app.use(express.json({ limit: '2mb' }));
+
+  app.use('/api/auth', authRoutes);
 
   app.use('/api/health', healthRoutes);
   app.use('/api/geo', geoRoutes);

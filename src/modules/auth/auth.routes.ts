@@ -1,13 +1,9 @@
-import express, { Router } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
-import {
-  verifyJWT,
-  verifyJWTAllowBlockedDonor,
-} from '../../middlewares/auth.middleware.js';
+import { verifyJWTAllowBlockedDonor } from '../../middlewares/auth.middleware.js';
 import { validateRequest } from '../../middlewares/validate.middleware.js';
 import {
   authMeHandler,
-  issueJwtFromSession,
   loginHandler,
   logoutHandler,
   registerHandler,
@@ -33,11 +29,9 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
-router.post('/register', express.json(), validateRequest(registerSchema), registerHandler);
-router.post('/login', express.json(), validateRequest(loginSchema), loginHandler);
+router.post('/register', validateRequest(registerSchema), registerHandler);
+router.post('/login', validateRequest(loginSchema), loginHandler);
 router.post('/logout', verifyJWTAllowBlockedDonor, logoutHandler);
 router.get('/me', verifyJWTAllowBlockedDonor, authMeHandler);
-router.post('/jwt', express.json(), issueJwtFromSession);
-router.post('/', express.json(), issueJwtFromSession);
 
 export const authRoutes = router;

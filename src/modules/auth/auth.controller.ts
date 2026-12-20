@@ -1,23 +1,16 @@
 import { Request, Response } from 'express';
-import { fromNodeHeaders } from 'better-auth/node';
-import { getAuth } from '../../config/auth.js';
-import {
-  REFRESH_COOKIE_NAME,
-  findUserByIdOrEmail,
-  normalizeUserDoc,
-  signAppJWT,
-} from '../../middlewares/auth.middleware.js';
 import { AuthenticatedRequest } from '../../middlewares/auth.middleware.js';
 import { getUserProfile } from '../users/users.service.js';
 import {
   clearAuthCookies,
   issueAuthTokens,
   loginWithPassword,
-  revokeRefreshToken,
   registerWithPassword,
-  setAuthCookies,
   RegisterInput,
+  revokeRefreshToken,
+  setAuthCookies,
 } from './auth.service.js';
+import { REFRESH_COOKIE_NAME } from '../../middlewares/auth.middleware.js';
 
 export async function registerHandler(req: Request, res: Response): Promise<void> {
   const input = req.validated as RegisterInput;
@@ -60,54 +53,4 @@ export async function authMeHandler(req: AuthenticatedRequest, res: Response): P
   res.status(200).json({ success: true, data: user });
 }
 
-export async function issueJwtFromSession(req: Request, res: Response): Promise<void> {
-  try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({
-      headers: fromNodeHeaders(req.headers),
-    });
 
-    if (!session || !session.user) {
-      res.status(401).json({
-        success: false,
-        message: 'No active BetterAuth session found',
-      });
-      return;
-    }
-
-    const userDoc = await findUserByIdOrEmail(session.user.id, session.user.email);
-    if (!userDoc) {
-      res.status(404).json({
-        success: false,
-        message: 'User record not found in database',
-      });
-      return;
-    }
-
-    const user = normalizeUserDoc(userDoc as unknown as Record<string, unknown>);
-    if (user.status === 'blocked' && user.role !== 'donor') {
-      res.status(403).json({
-        success: false,
-        message: 'Your account is blocked. Please contact an administrator.',
-      });
-      return;
-    }
-
-    const token = signAppJWT({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-    });
-
-    res.status(200).json({
-      success: true,
-      data: { accessToken: token, token, user },
-    });
-  } catch (error) {
-    console.error('issueJwtFromSession error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to issue JWT token',
-    });
-  }
-}
