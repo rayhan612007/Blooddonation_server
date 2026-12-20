@@ -2,6 +2,7 @@ import express, { Application, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import { connectDB } from './config/db.js';
 import { env } from './config/env.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { usersRoutes } from './modules/users/users.routes.js';
@@ -42,6 +43,15 @@ export function createApp(): Application {
   app.options(/.*/, cors(corsOptions));
   app.use(cors(corsOptions));
   app.use(cookieParser());
+
+  app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
+    try {
+      await connectDB();
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.post(
     '/api/funding/webhook',
@@ -95,3 +105,7 @@ export function createApp(): Application {
 
   return app;
 }
+
+const app = createApp();
+
+export default app;
