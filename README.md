@@ -17,9 +17,9 @@ Required env vars are validated at startup in `src/config/env.ts`:
 
 - `PORT`, `NODE_ENV`
 - `MONGODB_URI`, `MONGODB_DB_NAME`
-- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_EXPIRES_IN`
+- `JWT_ACCESS_SECRET`, `JWT_EXPIRES_IN` (app JWT issued after Better Auth session exchange)
 - `CLIENT_URLS` (comma-separated allowed origins)
-- `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`
+- `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (server-only Better Auth secret; never put in client env)
 
 Optional env vars: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME`. The chatbot requires `GEMINI_API_KEY` to be set in the server environment; `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. If Gemini is not configured or unavailable, the API reports an error instead of returning canned responses.
 

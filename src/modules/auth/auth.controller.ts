@@ -101,7 +101,7 @@ export async function issueJwtFromSession(req: Request, res: Response): Promise<
 
     res.status(200).json({
       success: true,
-      data: { token, user },
+      data: { accessToken: token, token, user },
     });
   } catch (error) {
     console.error('issueJwtFromSession error:', error);
