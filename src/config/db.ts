@@ -72,8 +72,6 @@ async function migrateLegacyUserCollection(): Promise<void> {
   const legacy = database.collection('user');
   const users = database.collection('users');
 
-  if ((await users.countDocuments({}, { limit: 1 })) > 0) return;
-
   const legacyDocs = await legacy.find({}).toArray();
   if (legacyDocs.length === 0) return;
 

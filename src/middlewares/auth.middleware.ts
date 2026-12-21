@@ -1,7 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
 import jwt, { SignOptions } from 'jsonwebtoken';
+import { createHash } from 'crypto';
 import { ObjectId } from 'mongodb';
-import { getUsersCollection } from '../config/db.js';
+import { getDB, getUsersCollection } from '../config/db.js';
 import { env } from '../config/env.js';
 import type { AccessTokenPayload, AuthUser, UserRole, UserStatus } from '../types/index.js';
 
@@ -34,7 +35,10 @@ export async function findUserByIdOrEmail(userId?: string, email?: string) {
   }
 
   if (queries.length === 0) return null;
-  return getUsersCollection().findOne({ $or: queries });
+  const filter = { $or: queries };
+  const appUser = await getUsersCollection().findOne(filter);
+  if (appUser) return appUser;
+  return getDB().collection('user').findOne(filter);
 }
 
 export function normalizeUserDoc(doc: Record<string, unknown>): AuthUser {
@@ -76,16 +80,75 @@ async function authenticateJWT(
   next: NextFunction,
   allowBlockedDonor = false
 ): Promise<void> {
+  const token = extractAccessToken(req);
+  if (!token) {
+    res.status(401).json({ success: false, message: 'Unauthorized: Missing token' });
+    return;
+  }
+
   try {
-    const token = extractAccessToken(req);
-    if (!token) {
-      res.status(401).json({ success: false, message: 'Unauthorized: Missing token' });
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
+    const userDoc = await findUserByIdOrEmail(decoded.userId, decoded.email);
+    if (userDoc) {
+      const user = normalizeUserDoc(userDoc as Record<string, unknown>);
+      if (
+        user.status === 'blocked' &&
+        !(allowBlockedDonor && user.role === 'donor')
+      ) {
+        res.status(403).json({
+          success: false,
+          message: 'Your account is blocked. Please contact an administrator.',
+        });
+        return;
+      }
+      req.user = user;
+      next();
+      return;
+    }
+  } catch {
+    // Fall through to Better Auth session verification below.
+  }
+
+  try {
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const database = getDB();
+    const sessionDoc = await database.collection('session').findOne({
+      $or: [
+        { token },
+        { token: tokenHash },
+        { sessionToken: token },
+        { sessionToken: tokenHash },
+      ],
+    });
+
+    if (!sessionDoc) {
+      res.status(401).json({ success: false, message: 'Unauthorized: Invalid or expired token' });
       return;
     }
 
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
-    const userDoc = await findUserByIdOrEmail(decoded.userId, decoded.email);
+    const expiresAt =
+      sessionDoc.expiresAt instanceof Date
+        ? sessionDoc.expiresAt
+        : typeof sessionDoc.expiresAt === 'string'
+          ? new Date(sessionDoc.expiresAt)
+          : null;
+    if (expiresAt && expiresAt.getTime() <= Date.now()) {
+      res.status(401).json({ success: false, message: 'Unauthorized: Invalid or expired token' });
+      return;
+    }
 
+    const sessionUserId =
+      typeof sessionDoc.userId === 'string'
+        ? sessionDoc.userId
+        : sessionDoc.userId
+          ? String(sessionDoc.userId)
+          : '';
+    if (!sessionUserId) {
+      res.status(401).json({ success: false, message: 'Unauthorized: Invalid session' });
+      return;
+    }
+
+    const userDoc = await findUserByIdOrEmail(sessionUserId);
     if (!userDoc) {
       res.status(401).json({ success: false, message: 'Unauthorized: User not found' });
       return;

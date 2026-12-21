@@ -46,6 +46,7 @@ export async function updateOwnProfile(
     : { $or: [{ id: userId }, { email }] };
 
   await usersCollection.updateOne(filter, { $set: safeFields });
+  await db.collection('user').updateOne(filter, { $set: safeFields });
   return getUserProfile(userId, email);
 }
 
@@ -69,8 +70,15 @@ export async function searchDonors(filters: {
     .find(query)
     .sort({ createdAt: -1 })
     .toArray();
+  const legacyDocs = await db.collection('user').find(query).sort({ createdAt: -1 }).toArray();
 
-  return docs.map((doc) => normalizeUserDoc(doc as Record<string, unknown>));
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const doc of [...docs, ...legacyDocs]) {
+    const normalized = normalizeUserDoc(doc as Record<string, unknown>);
+    byId.set(normalized.id, doc as Record<string, unknown>);
+  }
+
+  return [...byId.values()].map((doc) => normalizeUserDoc(doc));
 }
 
 function escapeRegex(value: string): string {
