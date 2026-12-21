@@ -20,7 +20,7 @@ export async function registerHandler(req: Request, res: Response): Promise<void
 
   res.status(201).json({
     success: true,
-    data: { user, accessToken: tokens.accessToken },
+    data: { user, accessToken: tokens.accessToken, tokenType: 'Bearer' },
   });
 }
 
@@ -32,7 +32,7 @@ export async function loginHandler(req: Request, res: Response): Promise<void> {
 
   res.status(200).json({
     success: true,
-    data: { user, accessToken: tokens.accessToken },
+    data: { user, accessToken: tokens.accessToken, tokenType: 'Bearer' },
   });
 }
 

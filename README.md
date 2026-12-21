@@ -1,8 +1,11 @@
-﻿# RoktoSetu â€” Blood Donation Application (Server)
+﻿# RoktoSetu - Blood Donation Application (Server)
+
+## Live URL
+- Client: https://blooddonationclient-phi.vercel.app/
+- Server API: https://blooddonation-server-three.vercel.app/
 
 ## Purpose
 Modular Express + TypeScript REST API using the native MongoDB driver only (no Mongoose). Includes JWT/RBAC auth, DB-aware health checks, Bangladesh geo endpoints, Stripe funding, and Gemini AI chatbot support.
-
 ## Setup
 ```bash
 cd server
@@ -48,3 +51,4 @@ Optional env vars: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `GEMINI_API_KEY
 - `POST /api/chatbot`
 
 Collections use native MongoDB driver access in `src/config/db.ts`, with indexes created during startup.
+
