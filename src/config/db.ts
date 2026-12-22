@@ -1,4 +1,4 @@
-import { Collection, Db, Document, MongoClient } from 'mongodb';
+import { Collection, CreateIndexesOptions, Db, Document, IndexSpecification, MongoClient } from 'mongodb';
 import { env } from './env.js';
 
 let client: MongoClient | null = null;
@@ -21,50 +21,126 @@ export function getFundingsCollection(): Collection<Document> {
   return getDB().collection('fundings');
 }
 
+function sameIndexKeys(a: Document, b: IndexSpecification): boolean {
+  const entriesA = Object.entries(a);
+  const entriesB = Object.entries(b as Document);
+  return (
+    entriesA.length === entriesB.length &&
+    entriesA.every(
+      ([key, direction], index) =>
+        entriesB[index][0] === key && String(entriesB[index][1]) === String(direction)
+    )
+  );
+}
+
+async function ensureIndex(
+  collection: Collection<Document>,
+  keys: IndexSpecification,
+  options: CreateIndexesOptions
+): Promise<void> {
+  const desiredName = options.name;
+  let existing: Document[] = [];
+  try {
+    existing = await collection.indexes();
+  } catch (error) {
+    if ((error as { code?: number }).code !== 26) throw error;
+  }
+
+  const conflicting = existing.find(
+    (index) => sameIndexKeys(index.key, keys) && index.name !== desiredName
+  );
+  if (conflicting && typeof conflicting.name === 'string') {
+    await collection.dropIndex(conflicting.name);
+  }
+
+  if (conflicting || !existing.some((index) => index.name === desiredName)) {
+    try {
+      await collection.createIndex(keys, options);
+    } catch (error) {
+      if ((error as { code?: number }).code !== 85) throw error;
+      const current = await collection.indexes();
+      const legacy = current.find(
+        (index) => sameIndexKeys(index.key, keys) && index.name !== desiredName
+      );
+      if (!legacy || typeof legacy.name !== 'string') throw error;
+      await collection.dropIndex(legacy.name);
+      await collection.createIndex(keys, options);
+    }
+  }
+}
+
 export async function ensureIndexes(): Promise<void> {
   const database = getDB();
+  const definitions: Array<{
+    collection: Collection<Document>;
+    keys: IndexSpecification;
+    options: CreateIndexesOptions;
+  }> = [
+    {
+      collection: database.collection('users'),
+      keys: { email: 1 },
+      options: { unique: true, name: 'uniq_users_email' },
+    },
+    {
+      collection: database.collection('users'),
+      keys: { role: 1, status: 1 },
+      options: { name: 'idx_users_role_status' },
+    },
+    {
+      collection: database.collection('refreshTokens'),
+      keys: { tokenHash: 1 },
+      options: { unique: true, name: 'uniq_refresh_token_hash' },
+    },
+    {
+      collection: database.collection('refreshTokens'),
+      keys: { userId: 1 },
+      options: { name: 'idx_refresh_tokens_user' },
+    },
+    {
+      collection: database.collection('refreshTokens'),
+      keys: { expiresAt: 1 },
+      options: { expireAfterSeconds: 0, name: 'ttl_refresh_tokens' },
+    },
+    {
+      collection: database.collection('donationRequests'),
+      keys: { status: 1, createdAt: -1 },
+      options: { name: 'idx_donation_status_created' },
+    },
+    {
+      collection: database.collection('donationRequests'),
+      keys: { requesterId: 1, createdAt: -1 },
+      options: { name: 'idx_donation_requester_id' },
+    },
+    {
+      collection: database.collection('donationRequests'),
+      keys: { requesterEmail: 1, createdAt: -1 },
+      options: { name: 'idx_donation_requester_email' },
+    },
+    {
+      collection: database.collection('donationRequests'),
+      keys: { status: 1, bloodGroup: 1, recipientDistrict: 1 },
+      options: { name: 'idx_donation_public_filters' },
+    },
+    {
+      collection: database.collection('fundings'),
+      keys: { stripeSessionId: 1 },
+      options: { sparse: true, name: 'idx_fundings_session' },
+    },
+    {
+      collection: database.collection('fundings'),
+      keys: { paymentIntentId: 1 },
+      options: { sparse: true, name: 'idx_fundings_pi' },
+    },
+    {
+      collection: database.collection('fundings'),
+      keys: { status: 1, createdAt: -1 },
+      options: { name: 'idx_fundings_status_created' },
+    },
+  ];
 
-  await Promise.all([
-    database
-      .collection('users')
-      .createIndex({ email: 1 }, { unique: true, name: 'uniq_users_email' }),
-    database
-      .collection('users')
-      .createIndex({ role: 1, status: 1 }, { name: 'idx_users_role_status' }),
-    database
-      .collection('refreshTokens')
-      .createIndex({ tokenHash: 1 }, { unique: true, name: 'uniq_refresh_token_hash' }),
-    database
-      .collection('refreshTokens')
-      .createIndex({ userId: 1 }, { name: 'idx_refresh_tokens_user' }),
-    database
-      .collection('refreshTokens')
-      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'ttl_refresh_tokens' }),
-    database
-      .collection('donationRequests')
-      .createIndex({ status: 1, createdAt: -1 }, { name: 'idx_donation_status_created' }),
-    database
-      .collection('donationRequests')
-      .createIndex({ requesterId: 1, createdAt: -1 }, { name: 'idx_donation_requester_id' }),
-    database
-      .collection('donationRequests')
-      .createIndex({ requesterEmail: 1, createdAt: -1 }, { name: 'idx_donation_requester_email' }),
-    database
-      .collection('donationRequests')
-      .createIndex(
-        { status: 1, bloodGroup: 1, recipientDistrict: 1 },
-        { name: 'idx_donation_public_filters' }
-      ),
-    database
-      .collection('fundings')
-      .createIndex({ stripeSessionId: 1 }, { sparse: true, name: 'idx_fundings_session' }),
-    database
-      .collection('fundings')
-      .createIndex({ paymentIntentId: 1 }, { sparse: true, name: 'idx_fundings_pi' }),
-    database
-      .collection('fundings')
-      .createIndex({ status: 1, createdAt: -1 }, { name: 'idx_fundings_status_created' }),
-  ]);
+  for (const { collection, keys, options } of definitions) {
+    await ensureIndex(collection, keys, options);
+  }
 }
 
 async function migrateLegacyUserCollection(): Promise<void> {
