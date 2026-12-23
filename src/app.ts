@@ -1,6 +1,9 @@
 import express, { Application, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+
+type HelmetFactory = () => express.RequestHandler;
+const helmetMiddleware = (helmet as unknown as HelmetFactory)();
 import { connectDB } from './config/db.js';
 import { env } from './config/env.js';
 import { usersRoutes } from './modules/users/users.routes.js';
@@ -37,7 +40,7 @@ export function createApp(): Application {
     allowedHeaders: ['Content-Type', 'Authorization'],
   };
 
-  app.use(helmet());
+  app.use(helmetMiddleware);
   app.options(/.*/, cors(corsOptions));
   app.use(cors(corsOptions));
 

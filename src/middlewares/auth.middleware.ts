@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { ObjectId } from 'mongodb';
+import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import { getDB, getUsersCollection } from '../config/db.js';
 import { env } from '../config/env.js';
 import type { AuthUser, UserRole, UserStatus } from '../types/index.js';
@@ -10,23 +11,7 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
 }
 
-type JoseModule = typeof import('jose');
-
-let josePromise: Promise<JoseModule> | null = null;
-let jwks: ReturnType<JoseModule['createRemoteJWKSet']> | null = null;
-
-async function getJose(): Promise<JoseModule> {
-  josePromise ??= (new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<JoseModule>)('jose');
-  return josePromise;
-}
-
-async function getJwks() {
-  if (!jwks) {
-    const { createRemoteJWKSet } = await getJose();
-    jwks = createRemoteJWKSet(new URL(`${env.betterAuthUrl}/api/auth/jwks`));
-  }
-  return jwks;
-}
+const JWKS = createRemoteJWKSet(new URL(`${env.betterAuthUrl}/api/auth/jwks`));
 
 export async function findUserByIdOrEmail(userId?: string, email?: string) {
   const queries: Record<string, unknown>[] = [];
@@ -91,19 +76,17 @@ async function authenticateJWT(
 
   let payload: import('jose').JWTPayload;
   try {
-    const { jwtVerify, errors } = await getJose();
-    const verified = await jwtVerify(token, await getJwks(), {
+    const verified = await jwtVerify(token, JWKS, {
       issuer: env.betterAuthUrl,
       audience: env.betterAuthUrl,
     });
     payload = verified.payload;
   } catch (error) {
-    const { errors } = await getJose();
-    if (!(error instanceof errors.JOSEError)) {
-      next(error);
+    if (error instanceof errors.JOSEError) {
+      res.status(401).json({ success: false, message: 'Unauthorized: Invalid or expired token' });
       return;
     }
-    res.status(401).json({ success: false, message: 'Unauthorized: Invalid or expired token' });
+    next(error);
     return;
   }
 
