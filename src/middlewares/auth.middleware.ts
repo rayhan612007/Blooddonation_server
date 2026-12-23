@@ -1,5 +1,4 @@
 import { NextFunction, Request, Response } from 'express';
-import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
 import { ObjectId } from 'mongodb';
 import { getDB, getUsersCollection } from '../config/db.js';
 import { env } from '../config/env.js';
@@ -11,7 +10,23 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
 }
 
-const jwks = createRemoteJWKSet(new URL(`${env.betterAuthUrl}/api/auth/jwks`));
+type JoseModule = typeof import('jose');
+
+let josePromise: Promise<JoseModule> | null = null;
+let jwks: ReturnType<JoseModule['createRemoteJWKSet']> | null = null;
+
+async function getJose(): Promise<JoseModule> {
+  josePromise ??= import('jose');
+  return josePromise;
+}
+
+async function getJwks() {
+  if (!jwks) {
+    const { createRemoteJWKSet } = await getJose();
+    jwks = createRemoteJWKSet(new URL(`${env.betterAuthUrl}/api/auth/jwks`));
+  }
+  return jwks;
+}
 
 export async function findUserByIdOrEmail(userId?: string, email?: string) {
   const queries: Record<string, unknown>[] = [];
@@ -74,14 +89,16 @@ async function authenticateJWT(
     return;
   }
 
-  let payload: JWTPayload;
+  let payload: import('jose').JWTPayload;
   try {
-    const verified = await jwtVerify(token, jwks, {
+    const { jwtVerify, errors } = await getJose();
+    const verified = await jwtVerify(token, await getJwks(), {
       issuer: env.betterAuthUrl,
       audience: env.betterAuthUrl,
     });
     payload = verified.payload;
   } catch (error) {
+    const { errors } = await getJose();
     if (!(error instanceof errors.JOSEError)) {
       next(error);
       return;

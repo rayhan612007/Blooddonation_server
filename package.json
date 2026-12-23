@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Backend API server for Blood Donation Application",
   "main": "dist/server.js",
+  "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc && tsx src/scripts/copy-data.ts",

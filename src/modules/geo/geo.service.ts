@@ -1,5 +1,5 @@
-import districtData from '../../data/districts.json';
-import upazilaData from '../../data/upazilas.json';
+import districtData from '../../data/districts.json' with { type: 'json' };
+import upazilaData from '../../data/upazilas.json' with { type: 'json' };
 import type { GeoDistrict, GeoUpazila } from '../../types/index.js';
 
 const districts: GeoDistrict[] = Array.isArray(districtData)
