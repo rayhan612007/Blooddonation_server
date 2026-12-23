@@ -16,7 +16,7 @@ let josePromise: Promise<JoseModule> | null = null;
 let jwks: ReturnType<JoseModule['createRemoteJWKSet']> | null = null;
 
 async function getJose(): Promise<JoseModule> {
-  josePromise ??= import('jose');
+  josePromise ??= (new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<JoseModule>)('jose');
   return josePromise;
 }
 
