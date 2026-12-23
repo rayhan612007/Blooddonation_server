@@ -1,39 +1,27 @@
-import bcrypt from 'bcryptjs';
 import { connectDB, closeDB, getUsersCollection } from '../config/db.js';
 import { env } from '../config/env.js';
 
 async function seedAdmin(): Promise<void> {
   const email = env.SEED_ADMIN_EMAIL;
-  const password = env.SEED_ADMIN_PASSWORD;
-  const name = env.SEED_ADMIN_NAME;
-
-  if (!email || !password || !name) {
-    throw new Error(
-      'SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD and SEED_ADMIN_NAME are required to seed an admin'
-    );
+  if (!email) {
+    throw new Error('SEED_ADMIN_EMAIL is required to promote an existing Better Auth user');
   }
 
   await connectDB();
-  const now = new Date();
-  const passwordHash = await bcrypt.hash(password, 12);
-
-  await getUsersCollection().updateOne(
+  const result = await getUsersCollection().updateOne(
     { email: email.trim().toLowerCase() },
     {
       $set: {
-        name: name.trim(),
         role: 'admin',
         status: 'active',
-        passwordHash,
-        updatedAt: now,
+        updatedAt: new Date(),
       },
-      $setOnInsert: {
-        createdAt: now,
-      },
-    },
-    { upsert: true }
+    }
   );
 
+  if (result.matchedCount === 0) {
+    throw new Error(`No Better Auth user exists with email ${email.trim().toLowerCase()}`);
+  }
   console.log(`Admin ensured: ${email.trim().toLowerCase()}`);
 }
 

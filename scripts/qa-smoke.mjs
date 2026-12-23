@@ -1,4 +1,5 @@
 const API = (process.env.QA_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+const AUTH_API = `${(process.env.QA_AUTH_URL || 'http://localhost:3000').replace(/\/+$/, '')}/api/auth`;
 const CLIENT_ORIGIN = (process.env.QA_CLIENT_ORIGIN || 'http://localhost:3000').replace(/\/+$/, '');
 const ADMIN_EMAIL = process.env.QA_ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.QA_ADMIN_PASSWORD;
@@ -43,6 +44,73 @@ async function api(path, options = {}) {
   return { status: response.status, json, headers: response.headers };
 }
 
+function mergeCookies(existing, response) {
+  const setCookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [response.headers.get('set-cookie')].filter(Boolean);
+  const cookies = new Map(
+    existing
+      .split(';')
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((part) => {
+        const separator = part.indexOf('=');
+        return [part.slice(0, separator), part.slice(separator + 1)];
+      })
+  );
+
+  for (const setCookie of setCookies) {
+    const pair = setCookie.split(';', 1)[0];
+    const separator = pair.indexOf('=');
+    if (separator < 0) continue;
+    const name = pair.slice(0, separator);
+    const value = pair.slice(separator + 1);
+    if (/max-age=0/i.test(setCookie)) cookies.delete(name);
+    else cookies.set(name, value);
+  }
+
+  return [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+async function betterAuthRequest(path, body, cookie = '') {
+  const response = await fetch(`${AUTH_API}${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let json = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+  return {
+    status: response.status,
+    json,
+    cookie: mergeCookies(cookie, response),
+  };
+}
+
+async function issueBetterAuthToken(cookie) {
+  const response = await betterAuthRequest('/token', undefined, cookie);
+  if (response.status !== 200 || typeof response.json?.token !== 'string') {
+    throw new Error(`Better Auth token request failed: ${response.status}`);
+  }
+  return response.json.token;
+}
+
+async function signIn(email, password) {
+  const response = await betterAuthRequest('/sign-in/email', { email, password });
+  if (response.status !== 200) {
+    throw new Error(`Better Auth sign-in failed: ${response.status}`);
+  }
+  return issueBetterAuthToken(response.cookie);
+}
+
 function expectStatus(name, response, expected) {
   record(
     name,
@@ -66,14 +134,14 @@ function makeRegistration(label) {
 
 async function register(label) {
   const payload = makeRegistration(label);
-  const response = await api('/auth/register', { method: 'POST', body: payload });
-  if (response.status !== 201 || !response.json?.data?.accessToken) {
-    throw new Error(`register ${label} failed: ${response.status}`);
+  const response = await betterAuthRequest('/sign-up/email', payload);
+  if (response.status !== 200 || !response.json?.user?.id) {
+    throw new Error(`Better Auth sign-up ${label} failed: ${response.status}`);
   }
   return {
     ...payload,
-    token: response.json.data.accessToken,
-    id: response.json.data.user.id,
+    token: await issueBetterAuthToken(response.cookie),
+    id: response.json.user.id,
   };
 }
 
@@ -124,7 +192,7 @@ async function run() {
   });
 
   await check('allowed-origin preflight returns CORS headers', async () => {
-    const response = await fetch(`${API}/auth/login`, {
+    const response = await fetch(`${API}/profile/me`, {
       method: 'OPTIONS',
       headers: {
         Origin: CLIENT_ORIGIN,
@@ -140,7 +208,7 @@ async function run() {
   });
 
   await check('disallowed-origin preflight has no CORS grant', async () => {
-    const response = await fetch(`${API}/auth/login`, {
+    const response = await fetch(`${API}/profile/me`, {
       method: 'OPTIONS',
       headers: {
         Origin: 'https://qa-invalid-origin.example',
@@ -152,16 +220,22 @@ async function run() {
     return { passed: !allowOrigin, detail: `status ${response.status}, ACAO ${allowOrigin ?? 'missing'}` };
   });
 
-  const adminLogin = await api('/auth/login', {
-    method: 'POST',
-    body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
-  });
-  if (adminLogin.status !== 200 || !adminLogin.json?.data?.accessToken) {
-    record('admin login', false, `status ${adminLogin.status}`);
+  const jwksResponse = await fetch(`${AUTH_API}/jwks`);
+  const jwksBody = await jwksResponse.json();
+  if (jwksResponse.status !== 200 || !Array.isArray(jwksBody?.keys)) {
+    record('Better Auth JWKS endpoint', false, `status ${jwksResponse.status}`);
+    return;
+  }
+  record('Better Auth JWKS endpoint', true);
+
+  let adminToken;
+  try {
+    adminToken = await signIn(ADMIN_EMAIL, ADMIN_PASSWORD);
+  } catch (error) {
+    record('admin login', false, error instanceof Error ? error.message : String(error));
     return;
   }
   record('admin login', true);
-  const adminToken = adminLogin.json.data.accessToken;
 
   const donor = await register('donor');
   const blockedDonor = await register('blocked-donor');
@@ -221,27 +295,17 @@ async function run() {
   });
   expectStatus('admin can block donor', blockDonorResponse, 200);
 
-  await check('blocked non-donor login is denied', async () => {
-    const response = await api('/auth/login', {
-      method: 'POST',
-      body: { email: blockedVolunteer.email, password: blockedVolunteer.password },
-    });
+  await check('blocked volunteer session cannot access protected API', async () => {
+    const token = await signIn(blockedVolunteer.email, blockedVolunteer.password);
+    const response = await api('/profile/me', { token });
     return { passed: response.status === 403, detail: `status ${response.status}` };
   });
 
   await check('blocked donor can still sign in (assignment rule)', async () => {
-    const response = await api('/auth/login', {
-      method: 'POST',
-      body: { email: blockedDonor.email, password: blockedDonor.password },
-    });
-    return { passed: response.status === 200, detail: `status ${response.status}` };
+    const token = await signIn(blockedDonor.email, blockedDonor.password);
+    blockedDonor.token = token;
+    return { passed: Boolean(token), detail: 'Better Auth session and JWT issued' };
   });
-
-  const blockedDonorMe = await api('/auth/me', { token: blockedDonor.token });
-  expectStatus('blocked donor /auth/me stays authenticated', blockedDonorMe, 200);
-
-  const blockedVolunteerMe = await api('/auth/me', { token: blockedVolunteer.token });
-  expectStatus('blocked volunteer /auth/me is denied', blockedVolunteerMe, 403);
 
   const requestId = await createRequest(donor.token, 'donor');
 

@@ -8,16 +8,13 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
   MONGODB_DB_NAME: z.string().min(1).default('bd_blood_donation'),
-  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
-  JWT_EXPIRES_IN: z.string().min(1).default('7d'),
+  BETTER_AUTH_URL: z.string().url(),
   CLIENT_URLS: z.string().min(1, 'CLIENT_URLS is required'),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   SEED_ADMIN_EMAIL: z.string().email().optional(),
-  SEED_ADMIN_PASSWORD: z.string().min(8).optional(),
-  SEED_ADMIN_NAME: z.string().min(2).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -50,8 +47,7 @@ export const env = {
   clientUrl: clientUrls[0],
   mongodbUri: parsed.data.MONGODB_URI,
   mongodbDbName: parsed.data.MONGODB_DB_NAME,
-  jwtSecret: parsed.data.JWT_ACCESS_SECRET,
-  jwtExpiresIn: parsed.data.JWT_EXPIRES_IN,
+  betterAuthUrl: parsed.data.BETTER_AUTH_URL.replace(/\/+$/, ''),
   stripeSecretKey: parsed.data.STRIPE_SECRET_KEY,
   stripeWebhookSecret: parsed.data.STRIPE_WEBHOOK_SECRET,
   geminiApiKey: parsed.data.GEMINI_API_KEY,

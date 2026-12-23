@@ -1,5 +1,3 @@
-import type { ObjectId } from 'mongodb';
-
 export type UserRole = 'donor' | 'volunteer' | 'admin';
 export type UserStatus = 'active' | 'blocked';
 
@@ -14,38 +12,6 @@ export interface AuthUser {
   bloodGroup?: string;
   district?: string;
   upazila?: string;
-}
-
-export interface UserDocument {
-  _id?: ObjectId;
-  id?: string;
-  email: string;
-  name: string;
-  avatar?: string;
-  image?: string;
-  bloodGroup?: string;
-  district?: string;
-  upazila?: string;
-  role: UserRole;
-  status: UserStatus;
-  passwordHash?: string;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-export interface RefreshTokenDocument {
-  _id?: unknown;
-  userId: string;
-  tokenHash: string;
-  expiresAt: Date;
-  revokedAt?: Date | null;
-  createdAt: Date;
-}
-
-export interface AccessTokenPayload {
-  userId: string;
-  email: string;
-  role: UserRole;
 }
 
 export interface GeoDistrict {

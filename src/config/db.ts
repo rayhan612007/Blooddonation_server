@@ -9,10 +9,6 @@ export function getUsersCollection(): Collection<Document> {
   return getDB().collection('users');
 }
 
-export function getRefreshTokensCollection(): Collection<Document> {
-  return getDB().collection('refreshTokens');
-}
-
 export function getDonationRequestsCollection(): Collection<Document> {
   return getDB().collection('donationRequests');
 }
@@ -85,21 +81,6 @@ export async function ensureIndexes(): Promise<void> {
       collection: database.collection('users'),
       keys: { role: 1, status: 1 },
       options: { name: 'idx_users_role_status' },
-    },
-    {
-      collection: database.collection('refreshTokens'),
-      keys: { tokenHash: 1 },
-      options: { unique: true, name: 'uniq_refresh_token_hash' },
-    },
-    {
-      collection: database.collection('refreshTokens'),
-      keys: { userId: 1 },
-      options: { name: 'idx_refresh_tokens_user' },
-    },
-    {
-      collection: database.collection('refreshTokens'),
-      keys: { expiresAt: 1 },
-      options: { expireAfterSeconds: 0, name: 'ttl_refresh_tokens' },
     },
     {
       collection: database.collection('donationRequests'),

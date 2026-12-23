@@ -1,10 +1,8 @@
 import express, { Application, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import cookieParser from 'cookie-parser';
 import { connectDB } from './config/db.js';
 import { env } from './config/env.js';
-import { authRoutes } from './modules/auth/auth.routes.js';
 import { usersRoutes } from './modules/users/users.routes.js';
 import { profileRoutes } from './modules/profile/profile.routes.js';
 import { donationRequestsRoutes } from './modules/donationRequests/donationRequests.routes.js';
@@ -42,7 +40,6 @@ export function createApp(): Application {
   app.use(helmet());
   app.options(/.*/, cors(corsOptions));
   app.use(cors(corsOptions));
-  app.use(cookieParser());
 
   app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
     try {
@@ -60,8 +57,6 @@ export function createApp(): Application {
   );
 
   app.use(express.json({ limit: '2mb' }));
-
-  app.use('/api/auth', authRoutes);
 
   app.use('/api/health', healthRoutes);
   app.use('/api/geo', geoRoutes);

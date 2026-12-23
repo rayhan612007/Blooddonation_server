@@ -1,10 +1,9 @@
 import { NextFunction, Request, Response } from 'express';
-import jwt, { SignOptions } from 'jsonwebtoken';
-import { createHash } from 'crypto';
+import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
 import { ObjectId } from 'mongodb';
 import { getDB, getUsersCollection } from '../config/db.js';
 import { env } from '../config/env.js';
-import type { AccessTokenPayload, AuthUser, UserRole, UserStatus } from '../types/index.js';
+import type { AuthUser, UserRole, UserStatus } from '../types/index.js';
 
 export type { AuthUser, UserRole, UserStatus } from '../types/index.js';
 
@@ -12,15 +11,7 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
 }
 
-export const ACCESS_COOKIE_NAME = 'accessToken';
-export const REFRESH_COOKIE_NAME = 'refreshToken';
-
-export function signAppJWT(payload: AccessTokenPayload): string {
-  const options: SignOptions = {
-    expiresIn: env.JWT_EXPIRES_IN as SignOptions['expiresIn'],
-  };
-  return jwt.sign(payload, env.JWT_ACCESS_SECRET, options);
-}
+const jwks = createRemoteJWKSet(new URL(`${env.betterAuthUrl}/api/auth/jwks`));
 
 export async function findUserByIdOrEmail(userId?: string, email?: string) {
   const queries: Record<string, unknown>[] = [];
@@ -68,10 +59,7 @@ function extractAccessToken(req: Request): string | null {
     const token = authHeader.slice(7).trim();
     if (token) return token;
   }
-
-  const cookies = req.cookies as Record<string, string | undefined> | undefined;
-  const cookieToken = cookies?.[ACCESS_COOKIE_NAME];
-  return cookieToken || null;
+  return null;
 }
 
 async function authenticateJWT(
@@ -86,91 +74,51 @@ async function authenticateJWT(
     return;
   }
 
+  let payload: JWTPayload;
   try {
-    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as AccessTokenPayload;
-    const userDoc = await findUserByIdOrEmail(decoded.userId, decoded.email);
-    if (userDoc) {
-      const user = normalizeUserDoc(userDoc as Record<string, unknown>);
-      if (
-        user.status === 'blocked' &&
-        !(allowBlockedDonor && user.role === 'donor')
-      ) {
-        res.status(403).json({
-          success: false,
-          message: 'Your account is blocked. Please contact an administrator.',
-        });
-        return;
-      }
-      req.user = user;
-      next();
-      return;
-    }
-  } catch {
-    // Fall through to Better Auth session verification below.
-  }
-
-  try {
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const database = getDB();
-    const sessionDoc = await database.collection('session').findOne({
-      $or: [
-        { token },
-        { token: tokenHash },
-        { sessionToken: token },
-        { sessionToken: tokenHash },
-      ],
+    const verified = await jwtVerify(token, jwks, {
+      issuer: env.betterAuthUrl,
+      audience: env.betterAuthUrl,
     });
-
-    if (!sessionDoc) {
-      res.status(401).json({ success: false, message: 'Unauthorized: Invalid or expired token' });
+    payload = verified.payload;
+  } catch (error) {
+    if (!(error instanceof errors.JOSEError)) {
+      next(error);
       return;
     }
-
-    const expiresAt =
-      sessionDoc.expiresAt instanceof Date
-        ? sessionDoc.expiresAt
-        : typeof sessionDoc.expiresAt === 'string'
-          ? new Date(sessionDoc.expiresAt)
-          : null;
-    if (expiresAt && expiresAt.getTime() <= Date.now()) {
-      res.status(401).json({ success: false, message: 'Unauthorized: Invalid or expired token' });
-      return;
-    }
-
-    const sessionUserId =
-      typeof sessionDoc.userId === 'string'
-        ? sessionDoc.userId
-        : sessionDoc.userId
-          ? String(sessionDoc.userId)
-          : '';
-    if (!sessionUserId) {
-      res.status(401).json({ success: false, message: 'Unauthorized: Invalid session' });
-      return;
-    }
-
-    const userDoc = await findUserByIdOrEmail(sessionUserId);
-    if (!userDoc) {
-      res.status(401).json({ success: false, message: 'Unauthorized: User not found' });
-      return;
-    }
-
-    const user = normalizeUserDoc(userDoc as Record<string, unknown>);
-    if (
-      user.status === 'blocked' &&
-      !(allowBlockedDonor && user.role === 'donor')
-    ) {
-      res.status(403).json({
-        success: false,
-        message: 'Your account is blocked. Please contact an administrator.',
-      });
-      return;
-    }
-
-    req.user = user;
-    next();
-  } catch {
     res.status(401).json({ success: false, message: 'Unauthorized: Invalid or expired token' });
+    return;
   }
+
+  const userId =
+    typeof payload.sub === 'string'
+      ? payload.sub
+      : typeof payload.id === 'string'
+        ? payload.id
+        : '';
+  if (!userId) {
+    res.status(401).json({ success: false, message: 'Unauthorized: Invalid token subject' });
+    return;
+  }
+
+  const email = typeof payload.email === 'string' ? payload.email : undefined;
+  const userDoc = await findUserByIdOrEmail(userId, email);
+  if (!userDoc) {
+    res.status(401).json({ success: false, message: 'Unauthorized: User not found' });
+    return;
+  }
+
+  const user = normalizeUserDoc(userDoc as Record<string, unknown>);
+  if (user.status === 'blocked' && !(allowBlockedDonor && user.role === 'donor')) {
+    res.status(403).json({
+      success: false,
+      message: 'Your account is blocked. Please contact an administrator.',
+    });
+    return;
+  }
+
+  req.user = user;
+  next();
 }
 
 export function verifyJWT(
